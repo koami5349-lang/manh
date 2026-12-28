@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="my">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>OCR Overlay Demo (Mobile Test)</title>
+  <style>
+    :root {
+      --bg: #f6f3ee;
+      --panel: #ffffff;
+      --text: #1b1b1b;
+      --accent: #ff7aa2;
+      --font-size: 15px;
+    }
+    body.night {
+      --bg: #121216;
+      --panel: #1c1d24;
+      --text: #f1f1f5;
+      --accent: #8ab4f8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Pyidaungsu", "Noto Sans Myanmar", system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      background: var(--panel);
+      border-bottom: 1px solid rgba(128,128,128,0.2);
+      padding: 10px 12px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .controls { display: flex; flex-wrap: wrap; gap: 6px; }
+    button {
+      border: 1px solid rgba(128,128,128,0.35);
+      background: transparent;
+      color: var(--text);
+      padding: 6px 10px;
+      border-radius: 8px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    button.primary {
+      background: var(--accent);
+      color: #111;
+      border-color: transparent;
+      font-weight: 700;
+    }
+    .wrap {
+      max-width: 480px;
+      margin: 12px auto 40px;
+      padding: 0 8px;
+    }
+    #reading-content {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      background: #000;
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    .page-img {
+      width: 100%;
+      height: auto;
+      display: block;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    #ocr-global-overlay-container {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 20;
+    }
+    .manga-ocr-button-overlay {
+      position: absolute;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 2px 4px;
+      pointer-events: auto;
+      touch-action: none;
+      border: 1px dashed rgba(255, 122, 162, 0.55);
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.12);
+    }
+    body.hide-boxes .manga-ocr-button-overlay {
+      border-color: transparent;
+      background: transparent;
+    }
+    .manga-ocr-button-overlay span {
+      font-size: var(--font-size);
+      line-height: 1.25;
+      font-weight: 700;
+      color: #111;
+      overflow-wrap: anywhere;
+      text-shadow:
+        -2px -2px 0 #fff,
+         2px -2px 0 #fff,
+        -2px  2px 0 #fff,
+         2px  2px 0 #fff,
+         0px  0px 6px #fff;
+    }
+    #json-out {
+      width: 100%;
+      min-height: 140px;
+      margin-top: 12px;
+      padding: 10px;
+      border-radius: 8px;
+      border: 1px solid rgba(128,128,128,0.35);
+      background: var(--panel);
+      color: var(--text);
+      font-size: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <strong>Overlay Test</strong>
+    <div class="controls">
+      <button id="btn-theme">Day/Night</button>
+      <button id="btn-size">A+</button>
+      <button id="btn-box">Box On/Off</button>
+      <button id="btn-add" class="primary">+ Box</button>
+      <button id="btn-export">Export JSON</button>
+    </div>
+  </header>
+
+  <div class="wrap">
+    <div id="reading-content" data-ref-width="360">
+      <div id="ocr-global-overlay-container"></div>
+    </div>
+    <textarea id="json-out" placeholder="Export JSON က ဒီမှာ ထွက်လာပါမယ်..."></textarea>
+  </div>
+
+  <script>
+    const readingContent = document.getElementById("reading-content");
+    const overlayContainer = document.getElementById("ocr-global-overlay-container");
+    const jsonOut = document.getElementById("json-out");
+
+    // ကိုယ့်ပုံအစစ်တွေနဲ့ အစားထိုးချင်ရင် URL တွေကို ပြောင်းပါ
+    const demoPages = [
+      makePlaceholder("Panel 1 (split_000)", "#2b2d42"),
+      makePlaceholder("Panel 2 (split_001)", "#3a2e39")
+    ];
+
+    const initialBoxes = [
+      {
+        id: "box-1",
+        text: "Are you really going alone?",
+        translated: "တကယ်ပဲ တစ်ယောက်တည်း သွားတော့မှာလား?",
+        pageWidth: 360,
+        leftPct: 16,
+        topPct: 14,
+        widthPct: 58,
+        heightPct: 10,
+        hydrated: true
+      },
+      {
+        id: "box-2",
+        text: "Don't wait up for me.",
+        translated: "ငါ့ကို စောင့်မနေနဲ့တော့။",
+        pageWidth: 360,
+        leftPct: 24,
+        topPct: 62,
+        widthPct: 54,
+        heightPct: 9,
+        hydrated: true
+      }
+    ];
+
+    function makePlaceholder(label, color) {
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="360" height="520">
+        <rect width="360" height="520" fill="${color}"/>
+        <circle cx="180" cy="145" r="56" fill="#fff" opacity="0.9"/>
+        <circle cx="220" cy="375" r="52" fill="#fff" opacity="0.9"/>
+        <text x="18" y="34" fill="#ddd" font-size="16" font-family="sans-serif">${label}</text>
+      </svg>`;
+      return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+    }
+
+    function renderPages() {
+      demoPages.forEach((src, i) => {
+        const img = document.createElement("img");
+        img.className = "page-img";
+        img.src = src;
+        img.alt = `split_${String(i).padStart(3, "0")}`;
+        readingContent.insertBefore(img, overlayContainer);
+      });
+    }
+
+    function createBox(item) {
+      const el = document.createElement("div");
+      el.className = "manga-ocr-button-overlay";
+      el.dataset.id = item.id;
+      el.dataset.text = item.text;
+      el.dataset.pageWidth = String(item.pageWidth || 360);
+      el.dataset.hydrated = String(Boolean(item.hydrated));
+
+      el.style.left = `${item.leftPct}%`;
+      el.style.top = `${item.topPct}%`;
+      el.style.width = `${item.widthPct}%`;
+      el.style.height = `${item.heightPct}%`;
+
+      const span = document.createElement("span");
+      span.textContent = item.translated;
+      el.appendChild(span);
+
+      // Drag to reposition (touch + mouse)
+      let dragging = false, startX = 0, startY = 0, origLeft = 0, origTop = 0;
+      el.addEventListener("pointerdown", (e) => {
+        if (e.detail === 2) return;
+        dragging = true;
+        el.setPointerCapture(e.pointerId);
+        const rect = readingContent.getBoundingClientRect();
+        startX = e.clientX;
+        startY = e.clientY;
+        origLeft = (parseFloat(el.style.left) / 100) * rect.width;
+        origTop = (parseFloat(el.style.top) / 100) * rect.height;
+      });
+      el.addEventListener("pointermove", (e) => {
+        if (!dragging) return;
+        const rect = readingContent.getBoundingClientRect();
+        const nextLeft = Math.max(0, Math.min(rect.width - el.offsetWidth, origLeft + (e.clientX - startX)));
+        const nextTop = Math.max(0, Math.min(rect.height - el.offsetHeight, origTop + (e.clientY - startY)));
+        el.style.left = `${(nextLeft / rect.width) * 100}%`;
+        el.style.top = `${(nextTop / rect.height) * 100}%`;
+      });
+      el.addEventListener("pointerup", () => { dragging = false; });
+
+      // Tap twice or long-press style prompt to edit text
+      el.addEventListener("dblclick", () => {
+        const next = prompt("မြန်မာစာ ပြင်ရန်:", span.textContent);
+        if (next !== null) span.textContent = next;
+      });
+
+      overlayContainer.appendChild(el);
+    }
+
+    function exportOverlayJSON() {
+      const data = [...overlayContainer.querySelectorAll(".manga-ocr-button-overlay")].map((el) => ({
+        id: el.dataset.id,
+        text: el.dataset.text,
+        translated: el.querySelector("span")?.textContent || "",
+        pageWidth: Number(el.dataset.pageWidth || 360),
+        leftPct: Number(parseFloat(el.style.left).toFixed(2)),
+        topPct: Number(parseFloat(el.style.top).toFixed(2)),
+        widthPct: Number(parseFloat(el.style.width).toFixed(2)),
+        heightPct: Number(parseFloat(el.style.height).toFixed(2)),
+        hydrated: el.dataset.hydrated === "true"
+      }));
+      jsonOut.value = JSON.stringify(data, null, 2);
+    }
+
+    let fontSize = 15;
+    document.getElementById("btn-theme").onclick = () => document.body.classList.toggle("night");
+    document.getElementById("btn-size").onclick = () => {
+      fontSize = fontSize >= 22 ? 13 : fontSize + 2;
+      document.documentElement.style.setProperty("--font-size", `${fontSize}px`);
+    };
+    document.getElementById("btn-box").onclick = () => document.body.classList.toggle("hide-boxes");
+    document.getElementById("btn-add").onclick = () => {
+      const idx = overlayContainer.children.length + 1;
+      createBox({
+        id: `box-${idx}`,
+        text: "New line",
+        translated: "စာသားအသစ်",
+        pageWidth: 360,
+        leftPct: 20,
+        topPct: 38,
+        widthPct: 55,
+        heightPct: 9,
+        hydrated: true
+      });
+    };
+    document.getElementById("btn-export").onclick = exportOverlayJSON;
+
+    renderPages();
+    initialBoxes.forEach(createBox);
+  </script>
+</body>
+</html>
